@@ -1,0 +1,10 @@
+/build*/
+/out/
+/.idea/
+/.vscode/
+*.o
+*.a
+*.log
+__pycache__/
+*.pyc
+

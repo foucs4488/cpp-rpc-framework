@@ -1,0 +1,31 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      registry:
+        image: zookeeper:3.9
+        ports:
+          - 2181:2181
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake g++ python3 protobuf-compiler libprotobuf-dev libzookeeper-mt-dev
+      - name: Configure and compile
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+      - name: Integration tests
+        run: ctest --test-dir build --timeout 100 --output-on-failure -V
+

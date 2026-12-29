@@ -1,0 +1,25 @@
+syntax = "proto3";
+package wire;
+
+message Request {
+  uint64 id = 1;
+  string method = 2;
+  bytes payload = 3;
+}
+
+message Response {
+  uint64 id = 1;
+  string instance = 2;
+  bytes payload = 3;
+  string error = 4;
+}
+
+// Demo business types. Other methods can use their own messages.
+message Operands {
+  int32 a = 1;
+  int32 b = 2;
+}
+message Result {
+  int64 value = 1;
+}
+
