@@ -46,11 +46,11 @@ class RpcTests(unittest.TestCase):
         cls.nodes = {}
         for name in ("node_a", "node_b"):
             proc = subprocess.Popen([SERVER, "0", name], env=cls.env,
-                                    stdout=subprocess.PIPE, text=True)
+                                    stdout=subprocess.PIPE, bufsize=0)
             cls.addClassCleanup(stop, proc)
             if not select.select([proc.stdout], [], [], 15)[0]:
                 raise TimeoutError(f"{name} registration timed out")
-            ready = proc.stdout.readline().split()
+            ready = proc.stdout.readline().decode().split()
             if len(ready) != 2 or ready[0] != "READY":
                 raise RuntimeError(f"{name} failed to start")
             cls.nodes[name] = (proc, int(ready[1]))
@@ -121,20 +121,31 @@ class RpcTests(unittest.TestCase):
             self.assertEqual(sum(pool.map(exercise, range(4))), 100)
 
     def test_08_provider_removal(self):
-        # 最后一个用例关闭第二个实例，等待临时节点从服务列表中消失。
-        proc, _ = self.nodes["node_b"]
-        self.assertIsNone(proc.poll())
-        proc.terminate()
+        proc, port = self.nodes["node_b"]
+
+        def wait_event(expected):
+            # Earlier deadline test may have logged DELAY 500 on this node.
+            while select.select([proc.stdout], [], [], 6)[0]:
+                event = proc.stdout.readline().decode().strip()
+                self.assertTrue(event, "provider exited before " + expected)
+                if event == expected:
+                    return
+            self.fail("missing provider event: " + expected)
+
+        # node_b 正在执行 delay(3000, 7)。等到处理函数确实进入后才发送停止信号。
+        with socket.create_connection(("127.0.0.1", port), timeout=8) as sock:
+            sock.sendall(frame(b"\x08\x01\x12\x05delay\x1a\x05\x08\xb8\x17\x10\x07"))
+            wait_event("DELAY 3000")
+            proc.terminate()
+            wait_event("DRAINING")
+            self.assertIsNone(proc.poll())
+            self.assertFalse(select.select([sock], [], [], 0)[0], "request already finished")
+            # 旧请求在途时，新调用只能发现 node_a；旧请求也要收到完整响应。
+            self.assertEqual(self.call("add", 1, 2, count=4), ["node_a 3"] * 4)
+            expected = frame(b"\x08\x01\x12\x06node_b\x1a\x02\x08\x07")
+            with sock.makefile("rb") as stream:
+                self.assertEqual(stream.read(len(expected)), expected)
         self.assertEqual(proc.wait(timeout=5), 0)
-        deadline = time.monotonic() + 8
-        while True:
-            try:
-                self.assertEqual(self.call("add", 1, 2, count=4), ["node_a 3"] * 4)
-                break
-            except AssertionError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.2)
 
 
 if __name__ == "__main__":

@@ -147,6 +147,7 @@ void serve(const Router& router, const std::string& instance, std::uint16_t port
         pollfd p{server.fd, POLLIN, 0};
         while (!stopping.load()) {
             if (::poll(&p, 1, 100) <= 0) continue;
+            if (stopping.load()) break;
             int fd = ::accept4(server.fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
             if (fd < 0) continue; // 其他工作线程可能已接走连接
             Socket client(fd);
@@ -157,18 +158,25 @@ void serve(const Router& router, const std::string& instance, std::uint16_t port
             }
         }
     };
+    auto drain = [&] {
+        stopping.store(true);
+        // 先撤下注册，再等在途请求完成。关闭句柄后不可再查询会话状态。
+        const bool expired = registry.expired();
+        ::shutdown(server.fd, SHUT_RDWR);
+        registry.close();
+        std::cout << "DRAINING" << std::endl;
+        for (auto& t : workers) t.join();
+        return expired;
+    };
     try {
         for (int i = 0; i < 4; ++i) workers.emplace_back(worker);
         std::cout << "READY " << ep.port << std::endl;
         while (!stopping.load() && !registry.expired()) std::this_thread::sleep_for(50ms);
     } catch (...) {
-        stopping.store(true);
-        for (auto& t : workers) t.join();
+        drain();
         throw;
     }
-    stopping.store(true);
-    for (auto& t : workers) t.join();
-    if (registry.expired()) throw std::runtime_error("ZooKeeper session expired");
+    if (drain()) throw std::runtime_error("ZooKeeper session expired");
 }
 
 struct Channel::State {

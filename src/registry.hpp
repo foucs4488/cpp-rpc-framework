@@ -17,6 +17,7 @@ public:
     void publish(const Endpoint& endpoint);
     std::vector<Endpoint> discover();
     bool expired() const;
+    void close() noexcept { handle_.reset(); }
 private:
     std::unique_ptr<zhandle_t, decltype(&zookeeper_close)> handle_{nullptr, zookeeper_close};
     std::string root_;

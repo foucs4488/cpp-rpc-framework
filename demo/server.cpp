@@ -27,6 +27,7 @@ int main(int argc, char** argv) try {
     });
     router.bind<wire::Operands, wire::Result>("delay", [](const wire::Operands& args) {
         if (args.a() < 0 || args.a() > 3000) throw std::invalid_argument("delay out of range");
+        std::cout << "DELAY " + std::to_string(args.a()) + "\n" << std::flush;
         std::this_thread::sleep_for(rpc::Millis(args.a()));
         wire::Result out;
         out.set_value(args.b());
